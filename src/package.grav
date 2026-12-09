@@ -3,12 +3,12 @@
 // every request and what it did, shown at /telescope; the entries table
 // (CreateTelescopeEntriesTable); telescope:prune and telescope:clear.
 import "std"
-import "apogee-config"
-import "apogee-package"
-import "apogee-events"
-import "apogee-routing"
-import "apogee-console"
-import "grav-logger"
+import { Config, Env } from "apogee-config"
+import { ApogeePackage, PackageContext } from "apogee-package"
+import { Events } from "apogee-events"
+import { HttpKernel, Router } from "apogee-routing"
+import { ConsoleCommand } from "apogee-console"
+import { LogChannel } from "grav-logger"
 import "entries.grav"
 import "telescope.grav"
 import "migration.grav"

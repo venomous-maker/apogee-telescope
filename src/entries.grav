@@ -3,7 +3,7 @@
 // model change, a dump), with the batch it belongs to (everything one request
 // or job did) and tags to find it by.
 import "std"
-import "grav-db"
+import { Connection, Pool, ResultSet } from "grav-db"
 import "migration.grav"
 use db.*
 

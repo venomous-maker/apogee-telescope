@@ -1,8 +1,8 @@
 // migration.grav — the telescope_entries table, as a migration for `migrate`;
 // DatabaseTelescopeStore.createTable() makes the same.
 import "std"
-import "grav-db"
-import "grav-orbit"
+import { Connection } from "grav-db"
+import { Blueprint, DB, Migration, Schema } from "grav-orbit"
 use db.*
 use orbit.*
 
