@@ -60,9 +60,9 @@ namespace apogee {
         static watchingExceptions: bool = false
         private static gate: fn(Request) -> bool = null
         private static base: string = "/telescope"
-        // thread -> the batch it is recording
-        private static batches: HashMap<long, TelescopeBatch> = new HashMap<long, TelescopeBatch>()
-        private static lock: Mutex = new Mutex()
+        // The batch this thread is recording (null: none). Only its own thread
+        // touches a batch, so recording takes no lock shared by every request.
+        private static current: ThreadLocal<TelescopeBatch> = new ThreadLocal<TelescopeBatch>(fn() -> TelescopeBatch { return null; })
 
         static fn use(s: TelescopeStore) {
             Telescope.store = s;
@@ -83,31 +83,19 @@ namespace apogee {
         // its end, and are stored together.
         static fn startBatch() -> string {
             let b = new TelescopeBatch(Text.uuid());
-            let t = Thread.currentId();
-            Telescope.lock.lock();
-            Telescope.batches.put(t, b);
-            Telescope.lock.unlock();
+            Telescope.current.set(b);
             return b.id;
         }
         // Ends this thread's batch and stores its entries (the request entry last).
         static fn endBatch() {
-            let t = Thread.currentId();
-            Telescope.lock.lock();
-            let b = Telescope.batches.getOr(t, null);
-            Telescope.batches.remove(t);
-            Telescope.lock.unlock();
+            let b = Telescope.current.get();
+            Telescope.current.remove();
             if (b != null && !b.entries.isEmpty()) {
                 try { Telescope.store.store(b.entries); } catch (e: Exception) {}
             }
         }
         // This thread's batch (null outside one).
-        static fn batch() -> TelescopeBatch {
-            let t = Thread.currentId();
-            Telescope.lock.lock();
-            let b = Telescope.batches.getOr(t, null);
-            Telescope.lock.unlock();
-            return b;
-        }
+        static fn batch() -> TelescopeBatch { return Telescope.current.get(); }
         static fn currentBatch() -> string {
             let b = Telescope.batch()
             return b == null ? "" : b.id
@@ -116,10 +104,7 @@ namespace apogee {
         static fn batchEntries() -> Array<TelescopeEntry> {
             let b = Telescope.batch();
             if (b == null) { return new Array<TelescopeEntry>(); }
-            Telescope.lock.lock();
-            let out = b.entries.copy();
-            Telescope.lock.unlock();
-            return out;
+            return b.entries.copy();
         }
         // Records an entry: into this thread's batch, or stored now outside one.
         static fn record(type: string, content: JsonValue, tags: Array<string> = new Array<string>()) -> TelescopeEntry {
@@ -128,14 +113,11 @@ namespace apogee {
             for (t in tags) { e.tags.push(t); }
             let f = Telescope.filter;
             if (f != null && !f(e)) { return null; }
-            let t = Thread.currentId();
-            Telescope.lock.lock();
-            let b = Telescope.batches.getOr(t, null);
+            let b = Telescope.current.get();
             if (b != null) {
                 e.batchId = b.id
                 b.entries.push(e)
             }
-            Telescope.lock.unlock();
             if (b == null) {
                 let one = new Array<TelescopeEntry>();
                 one.push(e);
@@ -182,12 +164,10 @@ namespace apogee {
                 // repeated in this batch: the same statement again (an N+1)
                 let b = Telescope.batch();
                 if (b != null) {
-                    Telescope.lock.lock();
                     let n = b.statements.getOr(q.sql, 0) + 1;
                     b.statements.put(q.sql, n);
                     b.queries += 1;
                     if (n >= Telescope.repeatedQueries) { b.repeated = true; }
-                    Telescope.lock.unlock();
                     if (n >= Telescope.repeatedQueries) { tags.push("repeated"); }
                 }
                 Telescope.record("query", o, tags);

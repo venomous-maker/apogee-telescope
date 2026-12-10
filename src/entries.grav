@@ -163,10 +163,28 @@ namespace apogee {
     }
 
     // In a database (SQLite, MySQL, PostgreSQL), shared by every process.
+    //
+    // Written behind: store() queues the entries and returns, and one thread
+    // writes what has queued up in a single transaction. A request then waits
+    // for no database (or for a pool connection), and many requests at once
+    // are not each a transaction contending for the same table. Reads write
+    // what is queued first, so they see every entry stored before them.
     class DatabaseTelescopeStore implements TelescopeStore {
         public table: string
         private pool: Pool
         private seq: AtomicInt = new AtomicInt(0)
+        // false: store() writes before it returns (one transaction a call).
+        public writeBehind: bool = true
+        // At most this many entries wait; more are dropped (and counted) until the writer catches up.
+        public maxPending: int = 5000
+        public dropped: AtomicLong = new AtomicLong(0)
+        // Entries a write failed to store.
+        public failed: AtomicLong = new AtomicLong(0)
+        private pending: Array<TelescopeEntry> = new Array<TelescopeEntry>()
+        private pendingLock: Mutex = new Mutex()
+        private writing: Mutex = new Mutex()               // (held while a batch is written: flush waits for it)
+        private wake: Semaphore = new Semaphore(0)
+        private writer: Thread = null
         constructor(pool: Pool, table: string = "telescope_entries") {
             self.pool = pool
             self.table = table
@@ -179,6 +197,40 @@ namespace apogee {
         fn createTable() { self.with(fn(c: Connection) { CreateTelescopeEntriesTable.ensure(c, self.table); }); }
         fn store(entries: Array<TelescopeEntry>) {
             if (entries.isEmpty()) { return; }
+            if (!self.writeBehind) { self.write(entries); return; }
+            self.pendingLock.lock();
+            if (self.writer == null) { self.writer = Thread.spawn("telescope-writer", fn() { self.writeLoop(); }); }
+            if (self.pending.size() + entries.size() > self.maxPending) {
+                self.dropped.add(entries.size() as long);
+            } else {
+                for (e in entries) { self.pending.push(e); }
+            }
+            self.pendingLock.unlock();
+            self.wake.release();
+        }
+        // Writes what is queued now (reads do first).
+        fn flush() {
+            self.writing.lock();
+            self.pendingLock.lock();
+            let batch = self.pending;
+            self.pending = new Array<TelescopeEntry>();
+            self.pendingLock.unlock();
+            try {
+                if (!batch.isEmpty()) { self.write(batch); }
+            } catch (e: Exception) {
+                self.failed.add(batch.size() as long);   // (the database refused them: they are not kept)
+            } finally {
+                self.writing.unlock();
+            }
+        }
+        private fn writeLoop() {
+            while (true) {
+                self.wake.acquire();
+                while (self.wake.tryAcquire()) {}             // (one write for every store() since)
+                self.flush();
+            }
+        }
+        private fn write(entries: Array<TelescopeEntry>) {
             self.with(fn(c: Connection) {
                 c.transaction(fn() {
                     for (e in entries) {
@@ -199,6 +251,7 @@ namespace apogee {
             return out;
         }
         fn find(id: string) -> TelescopeEntry {
+            self.flush();
             let out: TelescopeEntry = null;
             self.with(fn(c: Connection) {
                 let found = self.entries(c.query("SELECT * FROM " + self.table + " WHERE id = ?", [id]));
@@ -207,6 +260,7 @@ namespace apogee {
             return out;
         }
         fn query(q: EntryQuery) -> Array<TelescopeEntry> {
+            self.flush();
             let out = new Array<TelescopeEntry>();
             self.with(fn(c: Connection) {
                 let where = new Array<string>();
@@ -236,6 +290,7 @@ namespace apogee {
             return out;
         }
         fn counts() -> HashMap<string, long> {
+            self.flush();
             let out = new HashMap<string, long>();
             self.with(fn(c: Connection) {
                 for (r in c.query("SELECT type, COUNT(*) AS n FROM " + self.table + " GROUP BY type")) { out.put(r.getString("type"), Integer.parseOr(str(r.get("n")), 0)); }
@@ -243,11 +298,13 @@ namespace apogee {
             return out;
         }
         fn prune(hours: long) -> long {
+            self.flush();
             let n: long = 0;
             self.with(fn(c: Connection) { n = c.execute("DELETE FROM " + self.table + " WHERE created_at < ?", [Time.nowMs() - hours * 3600000]); });
             return n;
         }
         fn clear() {
+            self.flush();
             self.with(fn(c: Connection) { c.execute("DELETE FROM " + self.table); });
         }
     }

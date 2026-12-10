@@ -6,6 +6,18 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- Recording no longer slows a busy app down as much: `/branding` in a CRM went
+  from about 11,000 requests a second (at 8 to 64 at once) to 21,000-31,000.
+  - `DatabaseTelescopeStore` writes behind: a request queues its entries and
+    one thread writes what has queued up in a single transaction, so requests
+    no longer each borrow a pool connection and wait on the table's lock.
+    Reads (the page, `find`, `query`, `counts`, `prune`, `clear`) write the
+    queue first, so they see everything stored before them. `writeBehind =
+    false` writes in `store()` as before. At most `maxPending` (5,000) entries
+    wait; more are counted in `dropped`, and those a write fails in `failed`.
+  - A request's batch is kept per thread, without a lock every request and
+    every query took.
+
 ## 0.2.3 (2026-12-09)
 
 - Needs grav 1.15.0 or later: with 1.14, the standard library's `Pool` and

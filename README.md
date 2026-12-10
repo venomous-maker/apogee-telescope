@@ -74,7 +74,7 @@ itself; `Telescope.filter` decides entry by entry; `Telescope.pause()` and
 | | |
 |---|---|
 | `MemoryTelescopeStore(keep = 1000)` | the newest `keep` of each type, in this process |
-| `DatabaseTelescopeStore(pool, table = "telescope_entries")` | SQLite, MySQL or PostgreSQL; shared by every process; `prune(hours)` removes old entries (from a scheduled task) |
+| `DatabaseTelescopeStore(pool, table = "telescope_entries")` | SQLite, MySQL or PostgreSQL; shared by every process; `prune(hours)` removes old entries (from a scheduled task). Written behind: requests queue their entries and one thread writes them in batches (reads write the queue first); `writeBehind = false` writes at once, `maxPending` (5,000) caps the queue, `dropped` counts what it turned away, `flush()` writes it now |
 
 ## The page and its API
 
