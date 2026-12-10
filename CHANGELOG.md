@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.2.4 (2026-12-10)
+
 - Recording no longer slows a busy app down as much: `/branding` in a CRM went
   from about 11,000 requests a second (at 8 to 64 at once) to 21,000-31,000.
   - `DatabaseTelescopeStore` writes behind: a request queues its entries and
