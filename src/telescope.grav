@@ -11,6 +11,7 @@
 //   logs.addHandler(new TelescopeLogHandler())            // grav-logger lines
 //   router.middleware... new TelescopeMiddleware()        // the requests
 //   Telescope.routes(router)                              // the page
+//   Tracer.global().setExporter(new TelescopeSpanExporter())  // spans, without a collector
 //
 // Meant for development and staging: it records what requests carry (with
 // passwords, tokens and cookies hidden). Entries of one request or job share a
@@ -202,6 +203,8 @@ namespace apogee {
             if (p != null && p.has("data")) { o.set("data", p.get("data")); }
             let tags = new Array<string>();
             tags.push(status);
+            let traceparent = p == null ? "" : p.getString("traceparent", "");
+            if (traceparent.length == 55) { let id = traceparent[3..35]; o.set("trace_id", id); tags.push("trace:" + id); }
             if (p != null && p.has("tags") && p.get("tags").isArray()) { for (t in p.get("tags").asArray()) { if (t.isString()) { tags.push(t.asString()); } } }
             Telescope.record("job", o, tags);
         }
@@ -357,6 +360,48 @@ namespace apogee {
         }
     }
 
+    // Records spans (grav 1.17's std/sys/trace) as "span" entries, tagged with
+    // their trace ("trace:<id>"), so the page shows a trace's spans next to its
+    // request, queries and jobs, with no collector running. `next`, when given,
+    // also gets every batch (an OtlpExporter, say).
+    //
+    //   Tracer.global().setExporter(new TelescopeSpanExporter())
+    //   Tracer.global().setExporter(new TelescopeSpanExporter(OtlpExporter.fromEnvironment()))
+    class TelescopeSpanExporter implements SpanExporter {
+        public next: SpanExporter
+        constructor(next: SpanExporter = null) { self.next = next; }
+        fn export(spans: Array<Span>) {
+            if (Telescope.recording) {
+                for (s in spans) {
+                    let path = s.attribute("url.path");
+                    if (path != "" && Telescope.isDashboardPath(path)) { continue; }   // (the page's own requests)
+                    TelescopeSpanExporter.recordSpan(s);
+                }
+            }
+            if (self.next != null) { self.next.export(spans); }
+        }
+        fn shutdown() { if (self.next != null) { self.next.shutdown(); } }
+        static fn recordSpan(s: Span) {
+            let o = Json.object();
+            o.set("name", s.name);
+            o.set("kind", s.kind);
+            o.set("trace_id", s.traceId());
+            o.set("span_id", Span.hex(s.spanId));
+            o.set("parent_id", s.parentId == 0 ? "" : Span.hex(s.parentId));
+            o.set("ms", (s.durationNs() as float) / 1000000.0);
+            o.set("status", s.statusCode == 2 ? "error" : (s.statusCode == 1 ? "ok" : "unset"));
+            o.set("message", s.statusMessage);
+            let a = Json.object();
+            for (i in 0..s.attributeCount()) { a.set(s.attributeName(i), s.attributeValue(i)); }
+            o.set("attributes", a);
+            let tags = new Array<string>();
+            tags.push("trace:" + s.traceId());
+            tags.push(s.kind);
+            if (s.statusCode == 2) { tags.push("failed"); }
+            Telescope.record("span", o, tags);
+        }
+    }
+
     // Records each request (and everything it did, as its batch).
     class TelescopeMiddleware implements Middleware {
         // Request and response bodies longer than this are cut.
@@ -406,6 +451,9 @@ namespace apogee {
             o.set("queries", (b == null ? 0 : b.queries) as long);
             let tags = new Array<string>();
             tags.push("status:" + str(status));
+            let current = Tracer.global().currentSpan();      // (the server's span for this request, when traced)
+            let traceId = current == null ? "" : current.traceId();
+            if (traceId != "") { o.set("trace_id", traceId); tags.push("trace:" + traceId); }
             if (status >= 500) { tags.push("failed"); }
             if (repeated) { tags.push("repeated-queries"); }
             // (once: the kernel reports what reaches it, when that is watched)

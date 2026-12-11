@@ -60,10 +60,27 @@ Your own configuration wins over these defaults.
 | Jobs | `watchJobs(events)` | `queued`, `processed`, `failed`, and the job's own tags |
 | Models | `watchModels()` | `created`, `updated` (with the changes), `deleted` |
 | Dumps | `Telescope.dump(value, label)` | |
+| Spans | `TelescopeSpanExporter` | `trace:<id>`, the span's kind, `failed` |
 
 Entries made while a request runs belong to its batch: a request's page lists
 everything it did, and each entry links back. `Telescope.startBatch()` and
 `endBatch()` make a batch elsewhere (around a job, a command).
+
+### Traces
+
+With grav 1.17's tracer, requests and jobs that belong to a trace are tagged
+`trace:<id>` (and carry `trace_id`), so the tag lists a trace's request, the jobs
+it dispatched and, with the exporter, its spans: database, Redis and HTTP calls
+and queue publish/process spans, with their timings and attributes. No
+collector is needed:
+
+```typescript
+Tracer.global().setExporter(new TelescopeSpanExporter())
+// or record them and still send them on:
+Tracer.global().setExporter(new TelescopeSpanExporter(OtlpExporter.fromEnvironment()))
+```
+
+Spans of the dashboard's own requests are skipped.
 
 `Telescope.ignorePaths` (prefixes) are not recorded, nor is the dashboard
 itself; `Telescope.filter` decides entry by entry; `Telescope.pause()` and

@@ -71,7 +71,7 @@ pre { background: var(--code); padding: 12px; border-radius: 8px; overflow: auto
 <aside id="detail" aria-hidden="true"><div class="head"><strong id="dTitle"></strong><span style="margin-left:auto"></span><button id="dClose">Close</button></div><div class="body" id="dBody"></div></aside>
 <script>
 const base = "__BASE__";
-const types = [["request", "Requests"], ["query", "Queries"], ["exception", "Exceptions"], ["log", "Logs"], ["job", "Jobs"], ["model", "Models"], ["dump", "Dumps"]];
+const types = [["request", "Requests"], ["query", "Queries"], ["exception", "Exceptions"], ["log", "Logs"], ["job", "Jobs"], ["model", "Models"], ["dump", "Dumps"], ["span", "Spans"]];
 let type = "request", tag = "", rows = [], recording = true;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -88,6 +88,7 @@ const cols = {
   job: [["Job"], ["Status"], ["Queue"], ["Duration", "num"], ["When", "num"]],
   model: [["Model"], ["Action"], ["Key"], ["When", "num"]],
   dump: [["Dump"], ["Type"], ["When", "num"]],
+  span: [["Span"], ["Kind"], ["Status"], ["Duration", "num"], ["When", "num"]],
 };
 function cells(e) {
   const c = e.content, w = `<td class="num">${ago(e.createdAt)}</td>`;
@@ -97,6 +98,7 @@ function cells(e) {
     case "exception": return `<td>${esc(c.kind)}</td><td>${esc(c.message)}</td>` + w;
     case "log": return `<td>${tags(e.tags)}</td><td>${esc(c.message)}</td>` + w;
     case "job": return `<td>${esc(c.job)}<div>${tags(e.tags.filter((t) => t !== c.status))}</div></td><td>${esc(c.status)}</td><td>${esc(c.queue)}</td><td class="num">${c.ms ? ms(c.ms) : "–"}</td>` + w;
+    case "span": return `<td class="mono">${esc(c.name)}<div>${tags(e.tags.filter((t) => t !== c.kind))}</div></td><td>${esc(c.kind)}</td><td>${esc(c.status)}</td><td class="num">${ms(c.ms)}</td>` + w;
     case "model": return `<td>${esc(c.model)}</td><td>${esc(c.action)}</td><td>${esc(c.key)}</td>` + w;
     default: return `<td>${esc(c.label || "dump")}</td><td>${esc(c.type)}</td>` + w;
   }

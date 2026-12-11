@@ -6,6 +6,18 @@ compiler versions it builds with.
 
 ## Unreleased
 
+### Requirements
+
+- Needs grav 1.17.0 or later, apogee-http 0.4.0, apogee-queue 0.4.0 and grav-db 0.3.0.
+
+### Traces
+
+- `TelescopeSpanExporter`: a span exporter that records spans as entries on a
+  new Spans tab, tagged `trace:<id>`, with their kind, status, duration and
+  attributes; it can pass every batch on to another exporter (OTLP).
+- Requests in a trace and jobs dispatched in one carry `trace_id` and a
+  `trace:<id>` tag, so one tag lists a trace's request, jobs and spans.
+
 ## 0.2.4 (2026-12-10)
 
 - Recording no longer slows a busy app down as much: `/branding` in a CRM went
