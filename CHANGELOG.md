@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- Dependencies moved to their new releases: apogee-package 0.1.4.
+
 ## 0.3.0 (2026-12-11)
 
 ### Requirements
