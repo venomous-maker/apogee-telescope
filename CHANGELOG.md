@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- Needs grav 1.24.0 or later, and the new releases of the packages it depends on.
+
 ## 0.3.1 (2026-12-15)
 
 - Dependencies moved to their new releases: apogee-package 0.1.4.
